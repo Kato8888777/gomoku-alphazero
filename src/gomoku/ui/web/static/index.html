@@ -1,0 +1,445 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Gomoku 15×15 AlphaZero 訓練進度監控</title>
+  <style>
+    :root {
+      --bg: #0b1020;
+      --panel: #131b31;
+      --panel-alt: #182340;
+      --border: #253358;
+      --text: #e6edf7;
+      --muted: #8fa2c8;
+      --accent: #38bdf8;
+      --green: #34d399;
+      --amber: #fbbf24;
+      --rose: #fb7185;
+      --purple: #a78bfa;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", "Microsoft JhengHei", system-ui, -apple-system, sans-serif;
+      background: radial-gradient(circle at top right, #162244, var(--bg) 55%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px 22px 28px;
+      max-width: 1280px;
+      margin: 0 auto;
+    }
+    .topbar {
+      display: flex;
+      flex-wrap: wrap;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 14px 18px;
+      margin-bottom: 14px;
+    }
+    .brand-title { font-size: 18px; font-weight: 700; }
+    .brand-sub { font-size: 12px; color: var(--muted); margin-top: 2px; }
+    .pill-row { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+    .pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 7px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 12px;
+      font-weight: 600;
+      background: var(--panel-alt);
+      border: 1px solid var(--border);
+      font-variant-numeric: tabular-nums;
+    }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: var(--muted); }
+    .dot.live { background: var(--green); box-shadow: 0 0 8px var(--green); }
+    .dot.warn { background: var(--amber); }
+    .phase-self_play { color: var(--accent); border-color: rgba(56,189,248,0.45); }
+    .phase-training { color: var(--amber); border-color: rgba(251,191,36,0.45); }
+    .phase-arena { color: var(--purple); border-color: rgba(167,139,250,0.45); }
+    .phase-completed { color: var(--green); border-color: rgba(52,211,153,0.45); }
+
+    .card {
+      background: var(--panel);
+      border: 1px solid var(--border);
+      border-radius: 14px;
+      padding: 16px 18px;
+    }
+    .progress-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 820px) { .progress-grid { grid-template-columns: 1fr; } }
+
+    .prog-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: baseline;
+      margin-bottom: 8px;
+    }
+    .prog-title { font-size: 13px; color: var(--muted); font-weight: 600; }
+    .prog-pct { font-size: 26px; font-weight: 800; font-variant-numeric: tabular-nums; color: var(--accent); }
+    .prog-pct.green { color: var(--green); }
+    .prog-detail { font-size: 13px; color: var(--text); margin-bottom: 10px; font-variant-numeric: tabular-nums; }
+    .bar-track {
+      width: 100%; height: 10px; border-radius: 99px;
+      background: #0b1224; overflow: hidden;
+    }
+    .bar-track.sm { height: 7px; margin-top: 8px; }
+    .bar-fill {
+      height: 100%; border-radius: 99px;
+      background: linear-gradient(90deg, var(--accent), var(--green));
+      transition: width 0.3s ease;
+    }
+
+    .kpi-grid {
+      display: grid;
+      grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+      gap: 12px;
+      margin-bottom: 14px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .kpi-value { font-size: 22px; font-weight: 700; font-variant-numeric: tabular-nums; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 4px; font-variant-numeric: tabular-nums; }
+
+    .charts-grid {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 14px;
+      margin-bottom: 14px;
+    }
+    @media (max-width: 900px) { .charts-grid { grid-template-columns: 1fr; } }
+    .panel-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 8px;
+      margin-bottom: 10px;
+    }
+    .panel-title { font-size: 14px; font-weight: 700; }
+    .panel-meta { font-size: 12px; color: var(--muted); }
+    svg.chart { width: 100%; height: 220px; display: block; }
+    .legend { display: flex; gap: 12px; font-size: 11px; color: var(--muted); }
+    .legend span { display: inline-flex; align-items: center; gap: 5px; }
+    .swatch { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+
+    .log-box {
+      background: #0a0f1d;
+      border: 1px solid var(--border);
+      border-radius: 10px;
+      padding: 10px 12px;
+      height: 210px;
+      overflow-y: auto;
+      font-family: Consolas, "Cascadia Code", monospace;
+      font-size: 12px;
+      line-height: 1.6;
+    }
+    .log-line { display: flex; gap: 8px; }
+    .log-time { color: #64748b; flex-shrink: 0; }
+    .log-info { color: #cbd5e1; }
+    .log-success { color: var(--green); }
+    .log-warn { color: var(--amber); }
+  </style>
+</head>
+<body>
+  <header class="topbar">
+    <div>
+      <div class="brand-title" id="projectTitle">Gomoku 15×15 AlphaZero</div>
+      <div class="brand-sub" id="modelSubtitle">載入中...</div>
+    </div>
+    <div class="pill-row">
+      <div class="pill"><span class="dot" id="connDot"></span><span id="connText">連線中</span></div>
+      <div class="pill" id="phasePill">階段：待命中</div>
+      <div class="pill" id="genPill">Best Gen #0</div>
+      <div class="pill" id="elapsedPill">00:00:00</div>
+    </div>
+  </header>
+
+  <section class="progress-grid">
+    <div class="card">
+      <div class="prog-header">
+        <span class="prog-title">總訓練進度（輪數 / 累計局數）</span>
+        <span class="prog-pct green" id="overallPct">0.0%</span>
+      </div>
+      <div class="prog-detail" id="overallDetail">第 0 / 0 輪 · 累計自我對弈 0 局</div>
+      <div class="bar-track"><div class="bar-fill" id="overallBar" style="width:0%"></div></div>
+    </div>
+
+    <div class="card">
+      <div class="prog-header">
+        <span class="prog-title" id="stageTitle">當前階段進度</span>
+        <span class="prog-pct" id="stagePct">0.0%</span>
+      </div>
+      <div class="prog-detail" id="stageDetail">等待開始...</div>
+      <div class="bar-track"><div class="bar-fill" id="stageBar" style="width:0%"></div></div>
+    </div>
+  </section>
+
+  <section class="kpi-grid">
+    <div class="card">
+      <div class="kpi-label">GPU / VRAM 使用量</div>
+      <div class="kpi-value" id="gpuVram">--</div>
+      <div class="kpi-sub" id="gpuName">偵測中...</div>
+      <div class="bar-track sm"><div class="bar-fill" id="gpuBar" style="width:0%"></div></div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Self-Play 推論速度</div>
+      <div class="kpi-value" id="throughputVal">0 pos/s</div>
+      <div class="kpi-sub" id="selfPlayBalance">本輪黑勝 0 / 白勝 0 / 和 0</div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">Replay Buffer 樣本數</div>
+      <div class="kpi-value" id="bufferVal">0</div>
+      <div class="kpi-sub" id="bufferSub">上限 0 (0.0%)</div>
+      <div class="bar-track sm"><div class="bar-fill" id="bufferBar" style="width:0%"></div></div>
+    </div>
+    <div class="card">
+      <div class="kpi-label">最新 Loss（Policy / Value）</div>
+      <div class="kpi-value" id="lossVal">--</div>
+      <div class="kpi-sub" id="lossSub">等待訓練步驟...</div>
+    </div>
+  </section>
+
+  <section class="charts-grid">
+    <div class="card">
+      <div class="panel-header">
+        <div class="panel-title">訓練 Loss 曲線</div>
+        <div class="legend">
+          <span><i class="swatch" style="background:#38bdf8"></i>Total</span>
+          <span><i class="swatch" style="background:#fbbf24"></i>Policy</span>
+          <span><i class="swatch" style="background:#34d399"></i>Value</span>
+        </div>
+      </div>
+      <svg id="lossChart" class="chart" viewBox="0 0 540 220"></svg>
+    </div>
+
+    <div class="card">
+      <div class="panel-header">
+        <div class="panel-title">Arena 候選模型勝率</div>
+        <div class="panel-meta" id="arenaMeta">晉升門檻 55%</div>
+      </div>
+      <svg id="arenaChart" class="chart" viewBox="0 0 540 220"></svg>
+    </div>
+  </section>
+
+  <section class="card">
+    <div class="panel-header">
+      <div class="panel-title">訓練事件紀錄</div>
+      <div class="panel-meta" id="logCount">0 筆</div>
+    </div>
+    <div class="log-box" id="logBox"></div>
+  </section>
+
+  <script>
+    const PHASE_LABEL = {
+      idle: "階段：待命中",
+      self_play: "階段：自我對弈 (Self-Play)",
+      training: "階段：模型訓練 (BF16)",
+      arena: "階段：競技場評測 (Arena)",
+      completed: "階段：訓練完成",
+    };
+
+    function formatTime(sec) {
+      sec = Math.max(0, Math.floor(sec || 0));
+      const h = String(Math.floor(sec / 3600)).padStart(2, "0");
+      const m = String(Math.floor((sec % 3600) / 60)).padStart(2, "0");
+      const s = String(sec % 60).padStart(2, "0");
+      return `${h}:${m}:${s}`;
+    }
+
+    function updateUI(state) {
+      document.getElementById("projectTitle").textContent =
+        `${state.project} (${state.board_size}×${state.board_size})`;
+      document.getElementById("modelSubtitle").textContent =
+        `${state.model_summary} · 規則：${state.rule_variant} · 精度：${state.gpu.precision.toUpperCase()}（極速無棋盤渲染模式）`;
+
+      const phasePill = document.getElementById("phasePill");
+      phasePill.textContent = PHASE_LABEL[state.phase] || state.phase;
+      phasePill.className = `pill phase-${state.phase}`;
+      document.getElementById("genPill").textContent = `Best Gen #${state.best_generation}`;
+      document.getElementById("elapsedPill").textContent = formatTime(state.elapsed_seconds);
+
+      // 總訓練進度
+      const ovPct = Number(state.overall_progress_pct || 0);
+      document.getElementById("overallPct").textContent = `${ovPct.toFixed(1)}%`;
+      document.getElementById("overallDetail").textContent =
+        `第 ${state.iteration} / ${state.total_iterations} 輪 · 累計自我對弈 ${(state.total_games_played || 0).toLocaleString()} 局`;
+      document.getElementById("overallBar").style.width = `${Math.min(100, ovPct)}%`;
+
+      // 當前階段進度
+      const sp = state.self_play;
+      const tr = state.training;
+      const ar = state.arena;
+      let stTitle = "當前階段進度";
+      let stPct = 0;
+      let stDetail = "等待開始...";
+      if (state.phase === "self_play") {
+        stTitle = `第 ${state.iteration} 輪 · Self-Play 進度`;
+        stPct = sp.progress_pct || 0;
+        stDetail = `已完成 ${sp.games_completed} / ${sp.games_target} 局 · 收集 ${(sp.samples_collected || 0).toLocaleString()} 筆樣本`;
+      } else if (state.phase === "training") {
+        stTitle = `第 ${state.iteration} 輪 · 模型訓練進度`;
+        stPct = tr.progress_pct || 0;
+        stDetail = `步驟 ${tr.step} / ${tr.total_steps} · LR ${Number(tr.learning_rate).toExponential(1)}`;
+      } else if (state.phase === "arena") {
+        stTitle = `第 ${state.iteration} 輪 · Arena 評測進度`;
+        stPct = ar.progress_pct || 0;
+        stDetail = `已完成 ${ar.games_completed} / ${ar.games_target} 局（候選 ${ar.candidate_wins} 勝 / 最佳 ${ar.best_wins} 勝 / ${ar.draws} 和）`;
+      } else if (state.phase === "completed") {
+        stTitle = "訓練狀態";
+        stPct = 100;
+        stDetail = `全部 ${state.total_iterations} 輪訓練已完成！`;
+      }
+      document.getElementById("stageTitle").textContent = stTitle;
+      document.getElementById("stagePct").textContent = `${Number(stPct).toFixed(1)}%`;
+      document.getElementById("stageDetail").textContent = stDetail;
+      document.getElementById("stageBar").style.width = `${Math.min(100, stPct)}%`;
+
+      // GPU KPI
+      const gpu = state.gpu;
+      if (gpu.available) {
+        document.getElementById("gpuVram").textContent =
+          `${gpu.vram_allocated_mb.toFixed(0)} MB / ${(gpu.vram_total_mb / 1024).toFixed(1)} GB`;
+        document.getElementById("gpuName").textContent =
+          `${gpu.name}（保留 ${gpu.vram_reserved_mb.toFixed(0)} MB）`;
+        const gPct = Math.min(100, (gpu.vram_reserved_mb / Math.max(1, gpu.vram_total_mb)) * 100);
+        document.getElementById("gpuBar").style.width = `${gPct.toFixed(1)}%`;
+      } else {
+        document.getElementById("gpuVram").textContent = "CPU 模式";
+        document.getElementById("gpuName").textContent = "未偵測到 CUDA GPU";
+      }
+
+      // Self-Play KPI
+      document.getElementById("throughputVal").textContent =
+        `${Math.round(sp.positions_per_sec || 0).toLocaleString()} pos/s`;
+      document.getElementById("selfPlayBalance").textContent =
+        `本輪黑勝 ${sp.black_wins} / 白勝 ${sp.white_wins} / 和 ${sp.draws}`;
+
+      // Buffer KPI
+      const buf = state.buffer;
+      const bPct = Math.min(100, (buf.size / Math.max(1, buf.max_size)) * 100);
+      document.getElementById("bufferVal").textContent = buf.size.toLocaleString();
+      document.getElementById("bufferSub").textContent =
+        `上限 ${buf.max_size.toLocaleString()}（${bPct.toFixed(1)}%）`;
+      document.getElementById("bufferBar").style.width = `${bPct.toFixed(1)}%`;
+
+      // Loss KPI
+      if (tr.total_loss !== null && tr.total_loss !== undefined) {
+        document.getElementById("lossVal").textContent = tr.total_loss.toFixed(4);
+        document.getElementById("lossSub").textContent =
+          `Policy ${tr.policy_loss.toFixed(4)} · Value ${tr.value_loss.toFixed(4)}`;
+      }
+      document.getElementById("arenaMeta").textContent =
+        `晉升門檻 ${Math.round((ar.win_rate_threshold || 0.55) * 100)}%`;
+
+      renderLossChart(state.history.loss || []);
+      renderArenaChart(state.history.arena || [], ar.win_rate_threshold || 0.55);
+      renderLogs(state.logs || []);
+    }
+
+    function renderLossChart(data) {
+      const svg = document.getElementById("lossChart");
+      const W = 540, H = 220, padL = 44, padR = 16, padT = 14, padB = 26;
+      if (!data.length) {
+        svg.innerHTML = `<text x="${W/2}" y="${H/2}" fill="#64748b" font-size="13" text-anchor="middle">尚未有訓練 Loss 數據</text>`;
+        return;
+      }
+      const maxY = Math.max(...data.flatMap(d => [d.total_loss, d.policy_loss, d.value_loss]), 0.1) * 1.1;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      const xOf = (i) => padL + (data.length === 1 ? plotW / 2 : (i / (data.length - 1)) * plotW);
+      const yOf = (v) => padT + plotH - (v / maxY) * plotH;
+
+      let out = "";
+      for (let t = 0; t <= 4; t++) {
+        const y = padT + (t / 4) * plotH;
+        const val = (maxY * (1 - t / 4)).toFixed(2);
+        out += `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#223052" stroke-dasharray="3 3" />`;
+        out += `<text x="${padL-6}" y="${y+4}" fill="#8fa2c8" font-size="10" text-anchor="end">${val}</text>`;
+      }
+      for (const s of [
+        { key: "total_loss", color: "#38bdf8" },
+        { key: "policy_loss", color: "#fbbf24" },
+        { key: "value_loss", color: "#34d399" },
+      ]) {
+        const pts = data.map((d, i) => `${xOf(i).toFixed(1)},${yOf(d[s.key]).toFixed(1)}`).join(" ");
+        out += `<polyline fill="none" stroke="${s.color}" stroke-width="2.2" points="${pts}" />`;
+        const last = data[data.length - 1];
+        out += `<circle cx="${xOf(data.length-1)}" cy="${yOf(last[s.key])}" r="3.5" fill="${s.color}" />`;
+      }
+      out += `<text x="${padL}" y="${H-6}" fill="#8fa2c8" font-size="10">Iter ${data[0].iter}</text>`;
+      out += `<text x="${W-padR}" y="${H-6}" fill="#8fa2c8" font-size="10" text-anchor="end">Iter ${data[data.length-1].iter}</text>`;
+      svg.innerHTML = out;
+    }
+
+    function renderArenaChart(data, threshold) {
+      const svg = document.getElementById("arenaChart");
+      const W = 540, H = 220, padL = 44, padR = 16, padT = 14, padB = 26;
+      const plotW = W - padL - padR;
+      const plotH = H - padT - padB;
+      if (!data.length) {
+        svg.innerHTML = `<text x="${W/2}" y="${H/2}" fill="#64748b" font-size="13" text-anchor="middle">尚未進行 Arena 模型評測</text>`;
+        return;
+      }
+      let out = "";
+      for (let t = 0; t <= 4; t++) {
+        const y = padT + (t / 4) * plotH;
+        const pct = Math.round((1 - t / 4) * 100);
+        out += `<line x1="${padL}" y1="${y}" x2="${W-padR}" y2="${y}" stroke="#223052" stroke-dasharray="3 3" />`;
+        out += `<text x="${padL-6}" y="${y+4}" fill="#8fa2c8" font-size="10" text-anchor="end">${pct}%</text>`;
+      }
+      const thY = padT + plotH * (1 - threshold);
+      out += `<line x1="${padL}" y1="${thY}" x2="${W-padR}" y2="${thY}" stroke="#fb7185" stroke-width="1.5" stroke-dasharray="5 4" />`;
+
+      const barW = Math.min(36, (plotW / data.length) * 0.65);
+      data.forEach((d, i) => {
+        const cx = padL + ((i + 0.5) / data.length) * plotW;
+        const h = d.win_rate * plotH;
+        const y = padT + plotH - h;
+        const fill = d.promoted ? "#34d399" : "#64748b";
+        out += `<rect x="${(cx - barW/2).toFixed(1)}" y="${y.toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="4" fill="${fill}" />`;
+        out += `<text x="${cx.toFixed(1)}" y="${(y - 4).toFixed(1)}" fill="#e6edf7" font-size="10" text-anchor="middle">${Math.round(d.win_rate*100)}%</text>`;
+        out += `<text x="${cx.toFixed(1)}" y="${H-6}" fill="#8fa2c8" font-size="10" text-anchor="middle">#${d.iter}</text>`;
+      });
+      svg.innerHTML = out;
+    }
+
+    function renderLogs(logs) {
+      document.getElementById("logCount").textContent = `${logs.length} 筆`;
+      const box = document.getElementById("logBox");
+      const atBottom = box.scrollHeight - box.scrollTop - box.clientHeight < 30;
+      box.innerHTML = logs.map(l =>
+        `<div class="log-line"><span class="log-time">[${l.time}]</span><span class="log-${l.level}">${escapeHtml(l.message)}</span></div>`
+      ).join("");
+      if (atBottom) box.scrollTop = box.scrollHeight;
+    }
+
+    function escapeHtml(s) {
+      return String(s).replace(/&/g, "&amp;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
+    }
+
+    function connectSSE() {
+      const dot = document.getElementById("connDot");
+      const txt = document.getElementById("connText");
+      const es = new EventSource("/api/events");
+      es.onopen = () => { dot.className = "dot live"; txt.textContent = "即時串流中"; };
+      es.onmessage = (ev) => { try { updateUI(JSON.parse(ev.data)); } catch (_) {} };
+      es.onerror = () => {
+        dot.className = "dot warn";
+        txt.textContent = "重新連線中...";
+        es.close();
+        setTimeout(connectSSE, 1500);
+      };
+    }
+
+    fetch("/api/state").then(r => r.json()).then(updateUI).catch(() => {});
+    connectSSE();
+  </script>
+</body>
+</html>

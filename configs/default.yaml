@@ -1,0 +1,60 @@
+# 15x15 Gomoku AlphaZero 預設配置（針對 RTX 5080 16GB VRAM 最佳化）
+
+project:
+  name: "gomoku-15x15-az"
+  seed: 42
+  checkpoint_dir: "checkpoints"
+  data_dir: "data"
+  log_dir: "logs"
+
+game:
+  board_size: 15
+  win_length: 5
+  # rule_variant: "freestyle" (無禁手標準五子棋) | "standard" (長連不算勝) | "renju" (預留禁手擴充)
+  rule_variant: "freestyle"
+  history_planes: 4          # 歷史步數平面數（供網路理解近期落子脈絡）
+
+model:
+  num_res_blocks: 8          # 8B × 128C SE-ResNet (~2.5M 參數)：RTX 5080 上兼具強棋力與 30k+ pos/s 吞吐
+  num_channels: 128
+  use_se_block: true         # Squeeze-and-Excitation 通道注意力（對棋盤局部/全域特徵很有效）
+  policy_head_channels: 2
+  value_head_channels: 1
+  value_hidden_dim: 256
+
+mcts:
+  num_simulations: 640       # Stage 4 終極宗師搜尋（超深度 VCF／四三連攻與防守算路）
+  c_puct: 1.5
+  dirichlet_alpha: 0.18      # Stage 4 高精準銳化探索
+  dirichlet_epsilon: 0.12
+  temperature_moves: 4       # 前 4 手保持開局多樣性，第 5 手起雙方全貪婪進入高強度中盤實戰
+  virtual_loss: 1.0          # 批次 MCTS 搜尋用的虛擬損失
+  inference_batch_size: 128  # 單次送進 RTX 5080 GPU 的葉節點評估批次大小
+
+self_play:
+  num_parallel_games: 128    # 同步進行 128 局對弈，直接餵滿 RTX 5080 批次推論
+  games_per_iteration: 128   # 每輪 128 局，加快權重演進與回饋頻率
+  use_symmetry_augmentation: true  # 8 倍旋轉/翻轉對稱增強
+  full_search_prob: 0.35     # KataGo Playout Cap：35% 關鍵步做 640 模擬並寫入訓練樣本
+  fast_simulations: 160      # 65% 步數使用 160 模擬（高準度防守斜向活三與複雜攻防）
+
+training:
+  device: "cuda"
+  precision: "bf16"          # RTX 5080 (Blackwell) 原生 BF16 混合精度: "bf16" | "fp16" | "fp32"
+  use_torch_compile: false   # Windows 環境視 Triton 支援度決定是否開啟
+  replay_buffer_size: 100000 # Stage 4 擴容至 100,000 筆高品質深局樣本，穩定超低 LR 梯度並防過擬合
+  min_buffer_size: 1024
+  batch_size: 512            # 16GB VRAM 推薦 512~1024
+  epochs_per_iteration: 4
+  learning_rate: 1.0e-3
+  min_learning_rate: 1.0e-5
+  weight_decay: 2.0e-4       # L2 正則化防止 Value Head 過擬合
+  grad_clip_norm: 1.0
+  value_loss_weight: 1.0
+  total_iterations: 200
+
+arena:
+  eval_interval: 5           # 每 N 次迭代進行一次新舊模型競技場評估
+  num_eval_games: 24         # 黑白各半（12 局先手 + 12 局後手）
+  win_rate_threshold: 0.54   # 新模型勝率達 54%（>=13/24）以上即晉升為 Best Model
+  eval_simulations: 320      # Stage 4 提高競技場模擬數至 320，精準辨識細微 Elo 提升

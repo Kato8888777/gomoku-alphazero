@@ -1,0 +1,15 @@
+{
+  "model_file": "best_gen69.onnx",
+  "checkpoint": "best.pt",
+  "generation": 69,
+  "iteration": 525,
+  "board_size": 15,
+  "win_length": 5,
+  "rule_variant": "freestyle",
+  "history_planes": 4,
+  "input_channels": 7,
+  "c_puct": 1.5,
+  "size_mb": 9.82,
+  "max_policy_diff": 8.297e-05,
+  "max_value_diff": 2.4e-07
+}
