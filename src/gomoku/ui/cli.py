@@ -124,12 +124,12 @@ class CLIPlayerApp:
                 root = MCTS.advance_root(root, action)
             else:
                 print("AI 思考中...")
-                policy, root = mcts.search(board, add_exploration_noise=False, root=root)
-                action = mcts.select_action(policy, temperature=0.0)
+                action, _, root, decision = mcts.search_tactical(board, root=root)
                 r, c = board.action_to_coord(action)
                 board.play(action)
                 root = MCTS.advance_root(root, action)
-                print(f"AI 落子：{_COL_LABELS[c]}{board.board_size - r} ({r}, {c})")
+                tag_str = f" [{decision.tag}]" if decision.tag else ""
+                print(f"AI 落子：{_COL_LABELS[c]}{board.board_size - r} ({r}, {c}){tag_str}")
 
         print()
         print(self.render(board))

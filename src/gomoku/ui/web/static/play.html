@@ -813,7 +813,13 @@
       deviceInfo.textContent = `權重：${ckpt.name || "-"} · 裝置：${ckpt.device || "-"} (${ckpt.precision || "-"})`;
 
       moveCountText.textContent = `${gameState.move_count} 手`;
-      simsText.textContent = `模擬次數：${gameState.sims}`;
+      const tacTag = gameState.ai_info && gameState.ai_info.tactical_tag ? gameState.ai_info.tactical_tag : "";
+      const usedSims = gameState.ai_info && typeof gameState.ai_info.sims === "number"
+        ? gameState.ai_info.sims
+        : gameState.sims;
+      simsText.textContent = tacTag
+        ? `⚡ ${tacTag}` + (usedSims > 0 ? ` · ${usedSims} 次` : "")
+        : `模擬次數：${gameState.sims}`;
 
       const bwr = gameState.ai_info ? gameState.ai_info.black_win_rate : 0.5;
       const baseBwr =

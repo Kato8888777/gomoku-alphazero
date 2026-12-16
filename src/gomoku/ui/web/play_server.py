@@ -114,6 +114,7 @@ class WebPlaySession:
             "opening_black_win_rate": round(self.opening_black_win_rate, 4),
             "think_ms": 0.0,
             "sims": self.sims,
+            "tactical_tag": "",
             "top_moves": [],
         }
         self.hint_moves: list[dict[str, Any]] = []
@@ -132,14 +133,19 @@ class WebPlaySession:
             self.config.mcts.num_simulations = clamped
 
     def _extract_top_moves(
-        self, policy: np.ndarray, root: MCTSNode, top_k: int = 5
+        self, policy: np.ndarray, root: MCTSNode | None, top_k: int = 5
     ) -> list[dict[str, Any]]:
         nonzero = np.flatnonzero(policy > 0.0)
         if nonzero.size == 0:
             return []
         order = nonzero[np.argsort(policy[nonzero])[::-1][:top_k]]
         visit_map: dict[int, tuple[int, float]] = {}
-        if root._actions is not None and root._visits is not None and root._value_sums is not None:
+        if (
+            root is not None
+            and root._actions is not None
+            and root._visits is not None
+            and root._value_sums is not None
+        ):
             for idx, act in enumerate(root._actions):
                 v = int(root._visits[idx])
                 q = float(root._value_sums[idx] / v) if v > 0 else 0.0
@@ -213,15 +219,21 @@ class WebPlaySession:
             return None
         mover = self.board.current_player
         t0 = time.perf_counter()
-        policy, root = self.mcts.search(
+        action, policy, root, decision = self.mcts.search_tactical(
             self.board,
-            add_exploration_noise=False,
             root=self._root,
         )
         think_ms = (time.perf_counter() - t0) * 1000.0
-        action = self.mcts.select_action(policy, temperature=0.0)
         top_moves = self._extract_top_moves(policy, root, top_k=6)
-        black_wr = self._compute_black_win_rate(root, mover, selected_action=action)
+        if decision.forced_value is not None:
+            q_for_black = (
+                decision.forced_value if mover == Player.BLACK else -decision.forced_value
+            )
+            black_wr = float(np.clip((q_for_black + 1.0) * 0.5, 0.0, 1.0))
+        elif root is not None:
+            black_wr = self._compute_black_win_rate(root, mover, selected_action=action)
+        else:
+            black_wr = None
 
         r, c = self.board.action_to_coord(action)
         self.board.play(action)
@@ -235,13 +247,16 @@ class WebPlaySession:
                 black_wr = 0.0
             else:
                 black_wr = 0.5
+        elif black_wr is None:
+            black_wr = self._eval_raw_black_win_rate()
 
         self._win_rate_history.append(black_wr)
         self.last_ai_info = {
             "black_win_rate": round(black_wr, 4),
             "opening_black_win_rate": round(self.opening_black_win_rate, 4),
             "think_ms": round(think_ms, 1),
-            "sims": self.sims,
+            "sims": 0 if decision.forced_action is not None else self.sims,
+            "tactical_tag": decision.tag,
             "last_action": {
                 "row": r,
                 "col": c,
@@ -307,6 +322,7 @@ class WebPlaySession:
                 "opening_black_win_rate": round(self.opening_black_win_rate, 4),
                 "think_ms": 0.0,
                 "sims": self.sims,
+                "tactical_tag": "",
                 "top_moves": [],
             }
             if self.human_color == Player.WHITE:
@@ -394,34 +410,42 @@ class WebPlaySession:
                 "opening_black_win_rate": round(self.opening_black_win_rate, 4),
                 "think_ms": 0.0,
                 "sims": self.sims,
+                "tactical_tag": "",
                 "top_moves": [],
             }
             return self.snapshot()
 
     def get_hint(self, sims: int | None = None) -> dict[str, Any]:
-        """為當前輪到的人類玩家計算 AI 推薦的前 3 候選落點。"""
+        """為當前輪到的人類玩家計算 AI 推薦的前 3 候選落點（含戰術算殺與防殺）。"""
         with self._lock:
             self._set_sims(sims)
             if self.board.is_terminal or self.board.current_player != self.human_color:
                 return self.snapshot()
             mover = self.board.current_player
             t0 = time.perf_counter()
-            policy, root = self.mcts.search(
+            best_action, policy, root, decision = self.mcts.search_tactical(
                 self.board,
-                add_exploration_noise=False,
                 root=self._root,
             )
             think_ms = (time.perf_counter() - t0) * 1000.0
-            best_action = self.mcts.select_action(policy, temperature=0.0)
             self._root = root
             self.hint_moves = self._extract_top_moves(policy, root, top_k=3)
-            hint_wr = self._compute_black_win_rate(root, mover, selected_action=best_action)
+            if decision.forced_value is not None:
+                q_for_black = (
+                    decision.forced_value if mover == Player.BLACK else -decision.forced_value
+                )
+                hint_wr = float(np.clip((q_for_black + 1.0) * 0.5, 0.0, 1.0))
+            elif root is not None:
+                hint_wr = self._compute_black_win_rate(root, mover, selected_action=best_action)
+            else:
+                hint_wr = self._eval_raw_black_win_rate()
             if self._win_rate_history:
                 self._win_rate_history[-1] = hint_wr
             self.last_ai_info["black_win_rate"] = round(hint_wr, 4)
             self.last_ai_info["opening_black_win_rate"] = round(self.opening_black_win_rate, 4)
             self.last_ai_info["think_ms"] = round(think_ms, 1)
-            self.last_ai_info["sims"] = self.sims
+            self.last_ai_info["sims"] = 0 if decision.forced_action is not None else self.sims
+            self.last_ai_info["tactical_tag"] = decision.tag
             return self.snapshot()
 
 

@@ -8,6 +8,7 @@ from gomoku.config import MCTSConfig
 from gomoku.env.board import GomokuBoard
 from gomoku.env.features import encode_board, encode_board_into
 from gomoku.mcts.node import MCTSNode
+from gomoku.mcts.tactics import TacticalDecision, analyze_tactics, filter_mcts_blunder
 from gomoku.model.inference import BatchedInferenceEngine
 
 
@@ -31,20 +32,32 @@ class MCTS:
         board: GomokuBoard,
         add_exploration_noise: bool = True,
         root: MCTSNode | None = None,
+        allowed_actions: list[int] | None = None,
     ) -> tuple[np.ndarray, MCTSNode]:
-        """對當前盤面執行 MCTS 模擬並回傳落子機率分佈 π 與根節點（支援子樹重用）。"""
+        """對當前盤面執行 MCTS 模擬並回傳落子機率分佈 π 與根節點（支援子樹重用與戰術限縮）。"""
         if board.is_terminal:
             raise ValueError("無法對已終局的棋盤執行 MCTS 搜尋")
 
-        if root is None:
+        if allowed_actions:
+            # 戰術必防剪枝時重建根節點，確保 100% 模擬次數集中於安全防點
             root = MCTSNode(prior=1.0)
+            root_mask = np.zeros(board.action_size, dtype=np.bool_)
+            for act in allowed_actions:
+                if 0 <= act < board.action_size and board._cells[act] == 0:
+                    root_mask[act] = True
+            if not np.any(root_mask):
+                root_mask = board.active_moves_mask(radius=2)
+            self._expand_single(root, board, legal_mask=root_mask)
         else:
-            root.parent = None
-            root.parent_idx = -1
-            root.action_from_parent = None
+            if root is None:
+                root = MCTSNode(prior=1.0)
+            else:
+                root.parent = None
+                root.parent_idx = -1
+                root.action_from_parent = None
 
-        if not root.is_expanded:
-            self._expand_single(root, board)
+            if not root.is_expanded:
+                self._expand_single(root, board)
 
         if add_exploration_noise and root.num_children > 0:
             alpha = np.full(root.num_children, self.config.dirichlet_alpha, dtype=np.float64)
@@ -68,11 +81,59 @@ class MCTS:
 
         return root.extract_policy(board.action_size), root
 
-    def _expand_single(self, node: MCTSNode, board: GomokuBoard) -> float:
+    def search_tactical(
+        self,
+        board: GomokuBoard,
+        root: MCTSNode | None = None,
+        vcf_depth: int = 16,
+        vcf_nodes: int = 2500,
+    ) -> tuple[int, np.ndarray, MCTSNode | None, TacticalDecision]:
+        """結合戰術掃描（必勝／必防／VCF 算殺／防漏剪枝）與神經網路 MCTS 搜尋。"""
+        decision = analyze_tactics(board, vcf_depth=vcf_depth, vcf_nodes=vcf_nodes)
+        if decision.forced_action is not None:
+            policy = np.zeros(board.action_size, dtype=np.float32)
+            policy[decision.forced_action] = 1.0
+            return decision.forced_action, policy, None, decision
+
+        policy, new_root = self.search(
+            board,
+            add_exploration_noise=False,
+            root=root,
+            allowed_actions=decision.safe_actions,
+        )
+
+        # 依訪問數（或 policy 機率）由高至低排列候選步
+        nonzero = np.flatnonzero(policy > 0.0)
+        if nonzero.size == 0:
+            action = self.select_action(policy, temperature=0.0)
+            return action, policy, new_root, decision
+
+        ordered = [int(a) for a in nonzero[np.argsort(policy[nonzero])[::-1]]]
+        if decision.safe_actions is None:
+            action, avoided = filter_mcts_blunder(
+                board,
+                ordered,
+                max_check=8,
+                vcf_depth=min(12, vcf_depth),
+                vcf_nodes=min(600, vcf_nodes),
+            )
+            if avoided:
+                decision.tag = "避開對手殺招"
+        else:
+            action = ordered[0]
+
+        return action, policy, new_root, decision
+
+    def _expand_single(
+        self,
+        node: MCTSNode,
+        board: GomokuBoard,
+        legal_mask: np.ndarray | None = None,
+    ) -> float:
         state = encode_board(board, history_planes=self.history_planes)
-        legal_mask = board.active_moves_mask(radius=2)
-        priors, value = self.inference_engine.predict_single(state, legal_mask=legal_mask)
-        legal_actions = np.flatnonzero(legal_mask)
+        mask = legal_mask if legal_mask is not None else board.active_moves_mask(radius=2)
+        priors, value = self.inference_engine.predict_single(state, legal_mask=mask)
+        legal_actions = np.flatnonzero(mask)
         node.expand_arrays(legal_actions, priors[legal_actions])
         return value
 

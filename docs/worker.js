@@ -37,6 +37,7 @@ let lastAiInfo = {
   opening_black_win_rate: 0.5,
   think_ms: 0.0,
   sims: currentSims,
+  tactical_tag: "",
   top_moves: [],
 };
 
@@ -109,12 +110,17 @@ async function playAiTurn() {
   if (board.isTerminal) return;
   const mover = board.currentPlayer;
   const t0 = performance.now();
-  const { policy, root } = await mcts.search(board, currentSims, mctsRoot);
+  const { action, policy, root, decision } = await mcts.searchTactical(board, currentSims, mctsRoot);
   const thinkMs = performance.now() - t0;
 
-  const action = MCTS.selectBestAction(policy);
   const topMoves = MCTS.extractTopMoves(policy, root, board.boardSize, 6);
-  let blackWr = MCTS.computeBlackWinRate(root, mover, action);
+  let blackWr = null;
+  if (decision.forcedValue !== null) {
+    const qBlack = mover === BLACK ? decision.forcedValue : -decision.forcedValue;
+    blackWr = Math.max(0.0, Math.min(1.0, (qBlack + 1.0) * 0.5));
+  } else if (root !== null) {
+    blackWr = MCTS.computeBlackWinRate(root, mover, action);
+  }
 
   const [r, c] = board.actionToCoord(action);
   board.play(action);
@@ -125,6 +131,8 @@ async function playAiTurn() {
     if (board.winner === BLACK) blackWr = 1.0;
     else if (board.winner === WHITE) blackWr = 0.0;
     else blackWr = 0.5;
+  } else if (blackWr === null) {
+    blackWr = await evalRawBlackWinRate();
   }
 
   winRateHistory.push(blackWr);
@@ -132,7 +140,8 @@ async function playAiTurn() {
     black_win_rate: Math.round(blackWr * 10000) / 10000,
     opening_black_win_rate: Math.round(openingBlackWinRate * 10000) / 10000,
     think_ms: Math.round(thinkMs * 10) / 10,
-    sims: currentSims,
+    sims: decision.forcedAction >= 0 ? 0 : currentSims,
+    tactical_tag: decision.tag || "",
     last_action: {
       row: r,
       col: c,
@@ -226,7 +235,7 @@ async function initEngine() {
           graphOptimizationLevel: "all",
         });
         backendName = "webgpu";
-        currentSims = 320;
+        currentSims = 400;
         created = true;
       }
     } catch (_) {
@@ -267,6 +276,7 @@ async function initEngine() {
     opening_black_win_rate: Math.round(openingBlackWinRate * 10000) / 10000,
     think_ms: 0.0,
     sims: currentSims,
+    tactical_tag: "",
     top_moves: [],
   };
 
@@ -309,6 +319,7 @@ self.onmessage = async (event) => {
         opening_black_win_rate: Math.round(openingBlackWinRate * 10000) / 10000,
         think_ms: 0.0,
         sims: currentSims,
+        tactical_tag: "",
         top_moves: [],
       };
       if (humanColor === WHITE) {
@@ -386,6 +397,7 @@ self.onmessage = async (event) => {
         opening_black_win_rate: Math.round(openingBlackWinRate * 10000) / 10000,
         think_ms: 0.0,
         sims: currentSims,
+        tactical_tag: "",
         top_moves: [],
       };
       self.postMessage({ id, ok: true, state: buildSnapshot() });
@@ -402,17 +414,29 @@ self.onmessage = async (event) => {
       }
       const mover = board.currentPlayer;
       const t0 = performance.now();
-      const { policy, root } = await mcts.search(board, currentSims, mctsRoot);
+      const { action: bestAct, policy, root, decision } = await mcts.searchTactical(
+        board,
+        currentSims,
+        mctsRoot
+      );
       const thinkMs = performance.now() - t0;
-      const bestAct = MCTS.selectBestAction(policy);
       mctsRoot = root;
       hintMoves = MCTS.extractTopMoves(policy, root, board.boardSize, 3);
-      const hintWr = MCTS.computeBlackWinRate(root, mover, bestAct);
+      let hintWr = null;
+      if (decision.forcedValue !== null) {
+        const qBlack = mover === BLACK ? decision.forcedValue : -decision.forcedValue;
+        hintWr = Math.max(0.0, Math.min(1.0, (qBlack + 1.0) * 0.5));
+      } else if (root !== null) {
+        hintWr = MCTS.computeBlackWinRate(root, mover, bestAct);
+      } else {
+        hintWr = await evalRawBlackWinRate();
+      }
       if (winRateHistory.length > 0) winRateHistory[winRateHistory.length - 1] = hintWr;
       lastAiInfo.black_win_rate = Math.round(hintWr * 10000) / 10000;
       lastAiInfo.opening_black_win_rate = Math.round(openingBlackWinRate * 10000) / 10000;
       lastAiInfo.think_ms = Math.round(thinkMs * 10) / 10;
-      lastAiInfo.sims = currentSims;
+      lastAiInfo.sims = decision.forcedAction >= 0 ? 0 : currentSims;
+      lastAiInfo.tactical_tag = decision.tag || "";
       self.postMessage({ id, ok: true, state: buildSnapshot() });
       return;
     }

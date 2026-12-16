@@ -494,8 +494,9 @@
               <option value="64">64 次（極速）</option>
               <option value="120" selected>120 次（標準）</option>
               <option value="240">240 次（強勁）</option>
-              <option value="320">320 次（大師）</option>
-              <option value="600">600 次（宗師）</option>
+              <option value="400">400 次（大師 · VCF）</option>
+              <option value="600">600 次（宗師 · VCF）</option>
+              <option value="1000">1000 次（神域 · VCF）</option>
             </select>
           </div>
         </div>
@@ -910,7 +911,14 @@
       deviceInfo.textContent = `本機瀏覽器推論 · ${ckpt.device || "-"} (${ckpt.name || "-"})`;
 
       moveCountText.textContent = `${gameState.move_count} 手`;
-      simsText.textContent = `模擬次數：${gameState.sims}`;
+      const tacTag = gameState.ai_info && gameState.ai_info.tactical_tag ? gameState.ai_info.tactical_tag : "";
+      const usedSims =
+        gameState.ai_info && typeof gameState.ai_info.sims === "number"
+          ? gameState.ai_info.sims
+          : gameState.sims;
+      simsText.textContent = tacTag
+        ? `⚡ ${tacTag}` + (usedSims > 0 ? ` · ${usedSims} 次` : "")
+        : `模擬次數：${gameState.sims}`;
 
       const bwr = gameState.ai_info ? gameState.ai_info.black_win_rate : 0.5;
       const baseBwr =
