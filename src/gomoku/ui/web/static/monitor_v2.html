@@ -1,0 +1,417 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>AlphaZero 五子棋 V2 即時訓練監控</title>
+  <style>
+    :root {
+      --bg: #0c1017;
+      --panel: #141a24;
+      --panel-soft: #1b2433;
+      --border: #263247;
+      --text: #e9eff8;
+      --muted: #8fa1ba;
+      --accent: #f0b35a;
+      --green: #3ddc84;
+      --blue: #58a6ff;
+      --purple: #b88cff;
+      --red: #ff6b6b;
+      --yellow: #ffd166;
+    }
+    * { box-sizing: border-box; margin: 0; padding: 0; }
+    body {
+      font-family: "Segoe UI", "Microsoft JhengHei", system-ui, sans-serif;
+      background: radial-gradient(circle at top left, #172030 0%, var(--bg) 60%);
+      color: var(--text);
+      min-height: 100vh;
+      padding: 18px 22px 28px;
+    }
+    .wrap { max-width: 1380px; margin: 0 auto; display: flex; flex-direction: column; gap: 16px; }
+    header {
+      display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 12px;
+      background: var(--panel); border: 1px solid var(--border); border-radius: 14px; padding: 14px 18px;
+    }
+    .title-area { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; }
+    h1 { font-size: 20px; font-weight: 700; letter-spacing: 0.2px; }
+    .pill {
+      display: inline-flex; align-items: center; gap: 6px; padding: 4px 11px; border-radius: 999px;
+      font-size: 12.5px; font-weight: 600; border: 1px solid var(--border); background: var(--panel-soft);
+    }
+    .pill.running { border-color: rgba(61,220,132,.45); background: rgba(61,220,132,.14); color: var(--green); }
+    .pill.stopping { border-color: rgba(255,209,102,.45); background: rgba(255,209,102,.14); color: var(--yellow); }
+    .pill.idle { color: var(--muted); }
+    .dot { width: 8px; height: 8px; border-radius: 50%; background: currentColor; }
+    .dot.pulse { animation: pulse 1.4s infinite; }
+    @keyframes pulse { 0%,100% { opacity: 1; } 50% { opacity: 0.25; } }
+    .header-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+    .update-time { font-size: 12px; color: var(--muted); font-family: ui-monospace, Consolas, monospace; }
+    button {
+      padding: 8px 14px; border-radius: 9px; border: 1px solid var(--border); background: var(--panel-soft);
+      color: var(--text); font-size: 13px; font-weight: 600; cursor: pointer; transition: .15s;
+    }
+    button:hover { border-color: var(--accent); background: #222e42; }
+    button.danger { border-color: rgba(255,107,107,.5); color: #ffb3b3; background: rgba(255,107,107,.12); }
+    button.danger:hover { background: rgba(255,107,107,.24); }
+    button.resume { border-color: rgba(61,220,132,.5); color: var(--green); background: rgba(61,220,132,.12); }
+
+    .kpi-grid { display: grid; grid-template-columns: repeat(6, 1fr); gap: 12px; }
+    @media (max-width: 1180px) { .kpi-grid { grid-template-columns: repeat(3, 1fr); } }
+    @media (max-width: 680px) { .kpi-grid { grid-template-columns: repeat(2, 1fr); } }
+    .card {
+      background: var(--panel); border: 1px solid var(--border); border-radius: 13px; padding: 14px 16px;
+    }
+    .kpi-label { font-size: 12px; color: var(--muted); margin-bottom: 6px; }
+    .kpi-val { font-size: 22px; font-weight: 700; font-family: ui-monospace, Consolas, monospace; }
+    .kpi-sub { font-size: 12px; color: var(--muted); margin-top: 6px; line-height: 1.4; }
+    .ok { color: var(--green); } .warn { color: var(--yellow); } .bad { color: var(--red); }
+
+    .charts-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 14px; }
+    @media (max-width: 1100px) { .charts-grid { grid-template-columns: 1fr; } }
+    .chart-head { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; gap: 8px; flex-wrap: wrap; }
+    .chart-title { font-size: 14px; font-weight: 600; }
+    .legend { display: flex; gap: 10px; font-size: 11.5px; color: var(--muted); flex-wrap: wrap; }
+    .legend span { display: inline-flex; align-items: center; gap: 4px; }
+    .swatch { width: 10px; height: 3px; border-radius: 2px; display: inline-block; }
+    svg.chart { width: 100%; height: 210px; display: block; background: #0f141d; border-radius: 9px; border: 1px solid #1f2a3d; }
+
+    .bottom-grid { display: grid; grid-template-columns: 1.5fr 1fr; gap: 14px; }
+    @media (max-width: 980px) { .bottom-grid { grid-template-columns: 1fr; } }
+    pre.log-box {
+      background: #0b0f16; border: 1px solid #1f2a3d; border-radius: 9px; padding: 12px;
+      height: 300px; overflow-y: auto; font-family: ui-monospace, Consolas, monospace;
+      font-size: 12px; line-height: 1.52; color: #c7d5e8; white-space: pre-wrap; word-break: break-word;
+    }
+    table { width: 100%; border-collapse: collapse; font-size: 12.5px; }
+    th, td { text-align: left; padding: 7px 8px; border-bottom: 1px solid #1f2a3d; font-family: ui-monospace, Consolas, monospace; }
+    th { color: var(--muted); font-family: inherit; font-weight: 600; }
+    .table-wrap { max-height: 300px; overflow-y: auto; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <header>
+      <div class="title-area">
+        <h1>AlphaZero 五子棋 V2 即時訓練監控</h1>
+        <span class="pill idle" id="statusPill"><span class="dot"></span>載入中...</span>
+        <span class="pill" style="color:var(--accent);border-color:rgba(240,179,90,.4)">12B×192C · 8.53M · GPU 棋型特徵層</span>
+      </div>
+      <div class="header-actions">
+        <span class="update-time" id="updateTime">更新時間：-</span>
+        <button id="refreshBtn">立即刷新</button>
+        <button id="stopBtn" class="danger">本輪結束後停止</button>
+      </div>
+    </header>
+
+    <section class="kpi-grid">
+      <div class="card">
+        <div class="kpi-label">目前迭代 / 耗時</div>
+        <div class="kpi-val" id="kpiIter">-</div>
+        <div class="kpi-sub" id="kpiElapsed">等待首輪完成...</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">累計總對弈局數</div>
+        <div class="kpi-val" id="kpiGames">0</div>
+        <div class="kpi-sub" id="kpiSpeed">速度：- · 均長：-</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">目前最強世代</div>
+        <div class="kpi-val" id="kpiGen" style="color:var(--accent)">Gen #0</div>
+        <div class="kpi-sub" id="kpiArena">最新 Arena：尚無紀錄</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">Policy / Value Loss</div>
+        <div class="kpi-val" id="kpiLoss">-</div>
+        <div class="kpi-sub" id="kpiOverfit">過擬合 V-Gap：-</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">客觀棋力（vs Heuristic）</div>
+        <div class="kpi-val" id="kpiHeur">-</div>
+        <div class="kpi-sub" id="kpiPuzzle">戰術題庫：-</div>
+      </div>
+      <div class="card">
+        <div class="kpi-label">RTX 5080 即時負載</div>
+        <div class="kpi-val" id="kpiGpu">-</div>
+        <div class="kpi-sub" id="kpiGpuDetail">VRAM / 溫度 / 功耗</div>
+      </div>
+    </section>
+
+    <section class="charts-grid">
+      <div class="card">
+        <div class="chart-head">
+          <span class="chart-title">Loss 收斂曲線</span>
+          <div class="legend">
+            <span><i class="swatch" style="background:var(--blue)"></i>Policy</span>
+            <span><i class="swatch" style="background:var(--green)"></i>Train Value</span>
+            <span><i class="swatch" style="background:var(--yellow)"></i>Val Value</span>
+          </div>
+        </div>
+        <svg class="chart" id="lossChart" viewBox="0 0 420 210"></svg>
+      </div>
+      <div class="card">
+        <div class="chart-head">
+          <span class="chart-title">黑白勝率平衡 & 平均手數</span>
+          <div class="legend">
+            <span><i class="swatch" style="background:var(--accent)"></i>黑勝率 %</span>
+            <span><i class="swatch" style="background:var(--purple)"></i>平均手數</span>
+          </div>
+        </div>
+        <svg class="chart" id="bwChart" viewBox="0 0 420 210"></svg>
+      </div>
+      <div class="card">
+        <div class="chart-head">
+          <span class="chart-title">客觀棋力成長（每 5 輪）</span>
+          <div class="legend">
+            <span><i class="swatch" style="background:var(--green)"></i>vs Heuristic %</span>
+            <span><i class="swatch" style="background:var(--blue)"></i>題庫 MCTS %</span>
+          </div>
+        </div>
+        <svg class="chart" id="benchChart" viewBox="0 0 420 210"></svg>
+      </div>
+    </section>
+
+    <section class="bottom-grid">
+      <div class="card">
+        <div class="chart-head">
+          <span class="chart-title">即時訓練日誌（logs_v2/train_v2.log）</span>
+          <span class="update-time" id="bufferInfo">Buffer：-</span>
+        </div>
+        <pre class="log-box" id="logBox">載入中...</pre>
+      </div>
+      <div class="card">
+        <div class="chart-head">
+          <span class="chart-title">近期 Arena & 棋力評測紀錄</span>
+        </div>
+        <div class="table-wrap">
+          <table>
+            <thead>
+              <tr><th>Iter</th><th>Arena</th><th>題庫 (P/M)</th><th>vs Heuristic</th></tr>
+            </thead>
+            <tbody id="evalTableBody">
+              <tr><td colspan="4" style="color:var(--muted);text-align:center;">尚無評測資料</td></tr>
+            </tbody>
+          </table>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <script>
+    function drawMultiLineChart(svgEl, seriesList, opts = {}) {
+      const W = 420, H = 210, padL = 38, padR = 14, padT = 14, padB = 24;
+      const plotW = W - padL - padR, plotH = H - padT - padB;
+      const allPts = [];
+      for (const s of seriesList) {
+        for (const p of s.points) allPts.push(p);
+      }
+      if (allPts.length === 0) {
+        svgEl.innerHTML = `<text x="${W/2}" y="${H/2}" fill="#6e8099" font-size="13" text-anchor="middle">等待首輪數據寫入...</text>`;
+        return;
+      }
+      const minX = Math.min(...allPts.map(p => p.x));
+      const maxX = Math.max(minX + 1, ...allPts.map(p => p.x));
+      let minY = opts.minY !== undefined ? opts.minY : Math.min(...allPts.map(p => p.y));
+      let maxY = opts.maxY !== undefined ? opts.maxY : Math.max(...allPts.map(p => p.y));
+      if (Math.abs(maxY - minY) < 1e-4) { minY -= 0.5; maxY += 0.5; }
+      const yPad = (maxY - minY) * 0.08;
+      if (opts.minY === undefined) minY = Math.max(0, minY - yPad);
+      if (opts.maxY === undefined) maxY += yPad;
+
+      const sx = x => padL + ((x - minX) / (maxX - minX)) * plotW;
+      const sy = y => padT + plotH - ((y - minY) / (maxY - minY)) * plotH;
+
+      let html = "";
+      for (let i = 0; i <= 4; i++) {
+        const yVal = minY + ((maxY - minY) * i) / 4;
+        const yPos = sy(yVal);
+        html += `<line x1="${padL}" y1="${yPos}" x2="${W-padR}" y2="${yPos}" stroke="#1c2738" stroke-width="1"/>`;
+        html += `<text x="${padL-5}" y="${yPos+4}" fill="#6e8099" font-size="10" text-anchor="end">${yVal.toFixed(opts.digits ?? 1)}</text>`;
+      }
+      if (opts.refY !== undefined && opts.refY >= minY && opts.refY <= maxY) {
+        const ry = sy(opts.refY);
+        html += `<line x1="${padL}" y1="${ry}" x2="${W-padR}" y2="${ry}" stroke="#445670" stroke-dasharray="4 4" stroke-width="1"/>`;
+      }
+      html += `<text x="${padL}" y="${H-6}" fill="#6e8099" font-size="10">Iter ${minX}</text>`;
+      html += `<text x="${W-padR}" y="${H-6}" fill="#6e8099" font-size="10" text-anchor="end">Iter ${maxX}</text>`;
+
+      for (const s of seriesList) {
+        if (s.points.length === 0) continue;
+        const ptsStr = s.points.map(p => `${sx(p.x).toFixed(1)},${sy(p.y).toFixed(1)}`).join(" ");
+        if (s.points.length === 1) {
+          const p = s.points[0];
+          html += `<circle cx="${sx(p.x).toFixed(1)}" cy="${sy(p.y).toFixed(1)}" r="3.5" fill="${s.color}"/>`;
+        } else {
+          html += `<polyline fill="none" stroke="${s.color}" stroke-width="2" stroke-linejoin="round" points="${ptsStr}"/>`;
+          const last = s.points[s.points.length - 1];
+          html += `<circle cx="${sx(last.x).toFixed(1)}" cy="${sy(last.y).toFixed(1)}" r="3" fill="${s.color}"/>`;
+        }
+      }
+      svgEl.innerHTML = html;
+    }
+
+    function fmtDuration(sec) {
+      if (!sec || sec <= 0) return "-";
+      const h = Math.floor(sec / 3600);
+      const m = Math.floor((sec % 3600) / 60);
+      const s = Math.floor(sec % 60);
+      return h > 0 ? `${h}h ${m}m` : `${m}m ${s}s`;
+    }
+
+    let stopRequested = false;
+
+    async function fetchStatus() {
+      try {
+        const res = await fetch("/api/status");
+        const d = await res.json();
+        document.getElementById("updateTime").textContent = `更新時間：${d.server_time}`;
+
+        stopRequested = !!d.stop_file_exists;
+        const pill = document.getElementById("statusPill");
+        const stopBtn = document.getElementById("stopBtn");
+        if (stopRequested) {
+          pill.className = "pill stopping";
+          pill.innerHTML = `<span class="dot pulse"></span>已要求本輪結束後停機`;
+          stopBtn.className = "resume";
+          stopBtn.textContent = "取消停機標記 (STOP)";
+        } else if (d.is_running) {
+          pill.className = "pill running";
+          pill.innerHTML = `<span class="dot pulse"></span>訓練運行中`;
+          stopBtn.className = "danger";
+          stopBtn.textContent = "本輪結束後停止";
+        } else {
+          pill.className = "pill idle";
+          pill.innerHTML = `<span class="dot"></span>目前待機／已停止`;
+          stopBtn.className = "danger";
+          stopBtn.textContent = "本輪結束後停止";
+        }
+
+        const latest = d.latest || {};
+        const tr = latest.train || {};
+        const va = latest.val || {};
+        const sp = latest.self_play || {};
+
+        document.getElementById("kpiIter").textContent = d.current_iter ? `Iter ${d.current_iter}` : "Iter 0";
+        document.getElementById("kpiElapsed").textContent =
+          `已運行 ${fmtDuration(latest.elapsed_s)} · LR=${tr.lr ? Number(tr.lr).toExponential(1) : "-"}`;
+
+        document.getElementById("kpiGames").textContent = (latest.total_games || 0).toLocaleString();
+        document.getElementById("kpiSpeed").textContent =
+          `速度：${sp.pos_per_sec ? Math.round(sp.pos_per_sec).toLocaleString() : "-"} pos/s · 均長 ${sp.avg_len ?? "-"} 手`;
+
+        document.getElementById("kpiGen").textContent = `Gen #${d.best_generation}`;
+        const lastAr = d.last_arena;
+        document.getElementById("kpiArena").textContent = lastAr
+          ? `Iter ${lastAr.iteration}：${(lastAr.win_rate * 100).toFixed(1)}% (${lastAr.cand_wins}W-${lastAr.best_wins}L)${lastAr.promoted ? " 🏆晉升" : ""}`
+          : "等待首次 Arena（Iter 5）";
+
+        if (tr.policy_loss !== undefined) {
+          document.getElementById("kpiLoss").textContent = `${tr.policy_loss.toFixed(2)} / ${tr.value_loss.toFixed(3)}`;
+          const vGap = tr.val_value_gap ?? 0;
+          const vStatus = tr.overfit_status || "OK";
+          const cls = vStatus === "OK" && tr.value_loss < 1.2 ? "ok" : (tr.value_loss >= 1.5 ? "bad" : "warn");
+          document.getElementById("kpiOverfit").innerHTML =
+            `Val V=${va.value_loss !== undefined ? va.value_loss.toFixed(3) : "-"} · <span class="${cls}">V-Gap=${vGap >= 0 ? "+" : ""}${vGap.toFixed(3)} [${vStatus}]</span>`;
+        } else {
+          document.getElementById("kpiLoss").textContent = "等待訓練";
+          document.getElementById("kpiOverfit").textContent = "收集初始 Buffer 中...";
+        }
+
+        const lb = d.last_benchmark;
+        if (lb) {
+          document.getElementById("kpiHeur").textContent = `${(lb.vs_heuristic_wr * 100).toFixed(0)}%`;
+          document.getElementById("kpiPuzzle").textContent =
+            `Iter ${lb.iteration} · 題庫 P=${lb.policy_puzzles}/${lb.total_puzzles}, M=${lb.mcts_puzzles}/${lb.total_puzzles} (${lb.vs_heuristic_record})`;
+        } else {
+          document.getElementById("kpiHeur").textContent = "-";
+          document.getElementById("kpiPuzzle").textContent = "等待基準評測...";
+        }
+
+        const g = d.gpu || {};
+        if (g.available) {
+          document.getElementById("kpiGpu").textContent = `${g.util_pct}% · ${g.temp_c}°C`;
+          document.getElementById("kpiGpuDetail").textContent =
+            `VRAM ${(g.mem_used_mb / 1024).toFixed(2)} / ${(g.mem_total_mb / 1024).toFixed(1)} GB · ${g.power_w} W`;
+        } else {
+          document.getElementById("kpiGpu").textContent = "-";
+          document.getElementById("kpiGpuDetail").textContent = "無法讀取 nvidia-smi";
+        }
+
+        document.getElementById("bufferInfo").textContent =
+          `Buffer：${(latest.buffer_size || 0).toLocaleString()} / 160,000`;
+
+        const hist = d.history || [];
+        drawMultiLineChart(
+          document.getElementById("lossChart"),
+          [
+            { color: "#58a6ff", points: hist.filter(r => r.train).map(r => ({ x: r.iteration, y: r.train.policy_loss })) },
+            { color: "#3ddc84", points: hist.filter(r => r.train).map(r => ({ x: r.iteration, y: r.train.value_loss })) },
+            { color: "#ffd166", points: hist.filter(r => r.val).map(r => ({ x: r.iteration, y: r.val.value_loss })) },
+          ],
+          { minY: 0, digits: 2 }
+        );
+        drawMultiLineChart(
+          document.getElementById("bwChart"),
+          [
+            {
+              color: "#f0b35a",
+              points: hist.filter(r => r.self_play && r.self_play.games > 0).map(r => ({
+                x: r.iteration,
+                y: (r.self_play.black_wins / r.self_play.games) * 100
+              }))
+            },
+            {
+              color: "#b88cff",
+              points: hist.filter(r => r.self_play).map(r => ({ x: r.iteration, y: r.self_play.avg_len }))
+            }
+          ],
+          { minY: 0, maxY: 100, refY: 50, digits: 0 }
+        );
+        drawMultiLineChart(
+          document.getElementById("benchChart"),
+          [
+            { color: "#3ddc84", points: hist.filter(r => r.benchmark).map(r => ({ x: r.iteration, y: r.benchmark.vs_heuristic_wr * 100 })) },
+            { color: "#58a6ff", points: hist.filter(r => r.benchmark).map(r => ({ x: r.iteration, y: (r.benchmark.mcts_puzzles / Math.max(1, r.benchmark.total_puzzles)) * 100 })) },
+          ],
+          { minY: 0, maxY: 100, refY: 50, digits: 0 }
+        );
+
+        const logBox = document.getElementById("logBox");
+        const nearBottom = logBox.scrollTop + logBox.clientHeight >= logBox.scrollHeight - 30;
+        logBox.textContent = d.log_tail || "(日誌尚未產生)";
+        if (nearBottom) logBox.scrollTop = logBox.scrollHeight;
+
+        const tbody = document.getElementById("evalTableBody");
+        const evalRows = hist.filter(r => r.arena || r.benchmark).slice(-12).reverse();
+        if (evalRows.length === 0) {
+          tbody.innerHTML = `<tr><td colspan="4" style="color:var(--muted);text-align:center;">尚無評測資料</td></tr>`;
+        } else {
+          tbody.innerHTML = evalRows.map(r => {
+            const ar = r.arena
+              ? `${(r.arena.win_rate * 100).toFixed(0)}% (${r.arena.cand_wins}-${r.arena.best_wins})${r.arena.promoted ? " 🏆" : ""}`
+              : "-";
+            const pz = r.benchmark ? `${r.benchmark.policy_puzzles}/${r.benchmark.mcts_puzzles}` : "-";
+            const hr = r.benchmark ? `${(r.benchmark.vs_heuristic_wr * 100).toFixed(0)}% (${r.benchmark.vs_heuristic_record})` : "-";
+            return `<tr><td>${r.iteration}</td><td>${ar}</td><td>${pz}</td><td>${hr}</td></tr>`;
+          }).join("");
+        }
+      } catch (err) {
+        console.error(err);
+      }
+    }
+
+    document.getElementById("refreshBtn").addEventListener("click", fetchStatus);
+    document.getElementById("stopBtn").addEventListener("click", async () => {
+      const action = stopRequested ? "clear" : "set";
+      await fetch("/api/stop", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      await fetchStatus();
+    });
+
+    fetchStatus();
+    setInterval(fetchStatus, 4000);
+  </script>
+</body>
+</html>

@@ -12,9 +12,11 @@ from tqdm import tqdm
 from gomoku.config import AppConfig
 from gomoku.env.board import GomokuBoard, Player
 from gomoku.env.features import encode_board, encode_board_into
+from gomoku.eval.benchmark import HeuristicBot
 from gomoku.mcts.node import MCTSNode
 from gomoku.mcts.search import MCTS
 from gomoku.model.inference import BatchedInferenceEngine
+from gomoku.training.openings import apply_opening, generate_diverse_opening
 from gomoku.training.replay_buffer import TrainingSample
 
 if TYPE_CHECKING:
@@ -39,6 +41,8 @@ class _ActiveGame:
     board: GomokuBoard
     root: MCTSNode | None = None
     trajectory: list[tuple[np.ndarray, np.ndarray, Player]] = field(default_factory=list)
+    opening_plies: int = 0
+    heuristic_color: Player | None = None
 
 
 class SelfPlayWorker:
@@ -83,6 +87,15 @@ class SelfPlayWorker:
         fast_sims = self.config.self_play.fast_simulations
         full_prob = self.config.self_play.full_search_prob
         use_playout_cap = 0 < fast_sims < full_sims and 0.0 < full_prob < 1.0
+        opening_prob = float(self.config.self_play.opening_diversity_prob)
+        opening_min = int(self.config.self_play.opening_min_moves)
+        opening_max = int(self.config.self_play.opening_max_moves)
+        heur_prob = float(self.config.self_play.heuristic_mix_prob)
+        heur_bot = (
+            HeuristicBot(seed=int(self.rng.integers(0, 1_000_000)), noise=0.12)
+            if heur_prob > 0.0
+            else None
+        )
 
         # 預先配置可重用的批次張量緩衝區，避免每次模擬重複配置記憶體
         states_buf = np.empty((max_parallel, in_channels, board_size, board_size), dtype=np.float32)
@@ -101,13 +114,26 @@ class SelfPlayWorker:
         def _spawn_game() -> _ActiveGame:
             nonlocal games_started
             games_started += 1
+            b = GomokuBoard(
+                board_size=board_size,
+                win_length=self.config.game.win_length,
+                rule_variant=self.config.game.rule_variant,
+            )
+            if opening_prob > 0.0 and float(self.rng.random()) < opening_prob:
+                op_moves = generate_diverse_opening(
+                    board_size, self.rng, min_moves=opening_min, max_moves=opening_max
+                )
+                apply_opening(b, op_moves)
+
+            h_color: Player | None = None
+            if heur_bot is not None and float(self.rng.random()) < heur_prob:
+                h_color = Player.BLACK if games_started % 2 == 0 else Player.WHITE
+
             return _ActiveGame(
                 game_id=games_started,
-                board=GomokuBoard(
-                    board_size=board_size,
-                    win_length=self.config.game.win_length,
-                    rule_variant=self.config.game.rule_variant,
-                ),
+                board=b,
+                opening_plies=len(b.move_history),
+                heuristic_color=h_color,
             )
 
         active: list[_ActiveGame] = [_spawn_game() for _ in range(max_parallel)]
@@ -128,29 +154,45 @@ class SelfPlayWorker:
                     is_full_step = True
                     step_sims = full_sims
 
-                evals = self._batched_mcts_step(
-                    active,
-                    num_sims=step_sims,
-                    add_exploration_noise=is_full_step,
-                    states_buf=states_buf,
-                    masks_buf=masks_buf,
-                )
-                total_evals += evals
+                # 僅對輪到 AI 思考的對局執行批次 GPU MCTS；輪到 HeuristicBot 的對局直接由啟發式下子
+                ai_games = [
+                    g
+                    for g in active
+                    if g.heuristic_color is None or g.board.current_player != g.heuristic_color
+                ]
+                if ai_games:
+                    evals = self._batched_mcts_step(
+                        ai_games,
+                        num_sims=step_sims,
+                        add_exploration_noise=is_full_step,
+                        states_buf=states_buf,
+                        masks_buf=masks_buf,
+                    )
+                    total_evals += evals
 
                 next_active: list[_ActiveGame] = []
                 for game in active:
-                    assert game.root is not None
                     board = game.board
-                    move_idx = len(board.move_history)
-                    policy = game.root.extract_policy(action_size)
+                    is_heur_turn = (
+                        heur_bot is not None
+                        and game.heuristic_color is not None
+                        and board.current_player == game.heuristic_color
+                    )
+                    if is_heur_turn:
+                        assert heur_bot is not None
+                        action = heur_bot.select_action(board)
+                    else:
+                        assert game.root is not None
+                        rel_ply = len(board.move_history) - game.opening_plies
+                        policy = game.root.extract_policy(action_size)
 
-                    # 僅於完整搜尋時記錄高品質 (state, π) 訓練樣本，避免快速搜尋雜訊污染 Buffer
-                    if is_full_step:
-                        encoded = encode_board(board, history_planes=history_planes)
-                        game.trajectory.append((encoded, policy, board.current_player))
+                        # 僅於完整搜尋時記錄 AI 自己的高品質 (state, π) 訓練樣本
+                        if is_full_step:
+                            encoded = encode_board(board, history_planes=history_planes)
+                            game.trajectory.append((encoded, policy, board.current_player))
 
-                    temp = 1.0 if move_idx < self.config.mcts.temperature_moves else 0.0
-                    action = self._action_selector.select_action(policy, temperature=temp)
+                        temp = 1.0 if rel_ply < self.config.mcts.temperature_moves else 0.0
+                        action = self._action_selector.select_action(policy, temperature=temp)
 
                     board.play(action)
                     game.root = MCTS.advance_root(game.root, action)

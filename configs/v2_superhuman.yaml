@@ -1,0 +1,72 @@
+# 15x15 Gomoku AlphaZero V2 超人級架構配置（RTX 5080 16GB VRAM 專屬調優）
+#
+# V2 核心突破（針對 V1 8B×128C Best Gen #69 的四大瓶頸全面升級）：
+# 1. 模型擴容：12 Blocks × 192 Channels SE-ResNet (~8.5M 參數，感受野覆蓋全 15x15 棋盤)
+# 2. GPU 棋型威脅特徵層（TacticalFeatureExtractor）：零 CPU 負擔注入 8 通道精確連五／活四／雙四／衝四／活三特徵
+# 3. KataGo 風格 Global Mean+Max Pooling Value Head：大幅強化全盤遠距形勢評估與執白防守精準度
+# 4. 多樣化平衡開局（70%）＋ HeuristicBot 對抗混訓（10%）＋ 對稱開局競技場：徹底打破自由五子棋黑勝 95% 失衡與人類怪招盲區
+
+project:
+  name: "gomoku-15x15-az-v2"
+  seed: 2026
+  checkpoint_dir: "checkpoints_v2"
+  data_dir: "data_v2"
+  log_dir: "logs_v2"
+
+game:
+  board_size: 15
+  win_length: 5
+  rule_variant: "freestyle"
+  history_planes: 4
+
+model:
+  num_res_blocks: 12         # 12B × 192C SE-ResNet (~8.5M 參數)：容量為 V1 的 3.4 倍，可匯出 ~32MB 單檔 ONNX
+  num_channels: 192
+  use_se_block: true
+  use_tactical_stem: true    # GPU 端四方向 5-tap 棋型特徵層（連五／必擋／活四／衝四／活三潛力）
+  use_global_pool: true      # KataGo 風格 Global Mean+Max Pooling Value Head
+  policy_head_channels: 4
+  value_head_channels: 2
+  value_hidden_dim: 256
+
+mcts:
+  num_simulations: 640       # V2 Stage 2 終極深算路精煉（高深度 VCF／四三連攻與執白精準防守）
+  c_puct: 1.5
+  dirichlet_alpha: 0.18
+  dirichlet_epsilon: 0.15
+  temperature_moves: 4       # 開局後 4 手探索，第 5 手起全貪婪進入高強度中盤實戰
+  virtual_loss: 1.0
+  inference_batch_size: 128
+
+self_play:
+  num_parallel_games: 128
+  games_per_iteration: 128
+  use_symmetry_augmentation: true
+  full_search_prob: 0.35     # KataGo Playout Cap：35% 關鍵步做 640 模擬並寫入訓練樣本
+  fast_simulations: 160      # 65% 步數使用 160 模擬，全面強化中盤攻防精度
+  opening_diversity_prob: 0.60  # 60% 多樣平衡開局 + 40% 標準空盤開局
+  opening_min_moves: 2
+  opening_max_moves: 5
+  heuristic_mix_prob: 0.03   # 保留 3% HeuristicBot 混訓防盲區，同時把 97% 局數集中於高強度自對弈
+
+training:
+  device: "cuda"
+  precision: "bf16"
+  use_torch_compile: false
+  replay_buffer_size: 200000 # Stage 2 擴容至 200,000 筆深局樣本，穩定低 LR 精煉並防過擬合
+  min_buffer_size: 2048
+  batch_size: 512
+  epochs_per_iteration: 4
+  learning_rate: 1.0e-3
+  min_learning_rate: 1.0e-5
+  weight_decay: 2.0e-4
+  grad_clip_norm: 1.0
+  value_loss_weight: 1.0
+  total_iterations: 0        # 0 = 持續模式（搭配 --stop-at-iter 625 於 80,000 局精準停機）
+
+arena:
+  eval_interval: 5
+  num_eval_games: 24         # 12 組對稱開局 × 黑白互換 = 24 局，大幅降低先手雜訊
+  win_rate_threshold: 0.54
+  eval_simulations: 320      # Stage 2 提高競技場深度至 320 sims，精準捕捉微幅 Elo 成長
+  use_diverse_openings: true

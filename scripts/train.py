@@ -66,6 +66,12 @@ def parse_args() -> argparse.Namespace:
         action="store_true",
         help="僅用 Best Model 自我對弈（預設採用 AlphaZero 2018 連續最新權重自我對弈以加速進化）",
     )
+    parser.add_argument(
+        "--stop-at-iter",
+        type=int,
+        default=0,
+        help="持續模式下的精準停機迭代上限（例如 625 代表累計 80,000 局後自動存檔並優雅停機）",
+    )
     return parser.parse_args()
 
 
@@ -144,7 +150,7 @@ def run_training(config: AppConfig, args: argparse.Namespace) -> None:
 
     arena = Arena(config, monitor=monitor, show_progress=show_pbar)
     replay_ratio = 4.0
-    total_games_cum = 0
+    total_games_cum = start_iter * config.self_play.games_per_iteration if start_iter > 0 else 0
     run_t0 = time.perf_counter()
 
     # 若為全新啟動，先測一次 Iter 0 基準棋力記錄進 metrics_jsonl
@@ -193,6 +199,15 @@ def run_training(config: AppConfig, args: argparse.Namespace) -> None:
         while True:
             iteration += 1
             if not continuous_mode and iteration > config.training.total_iterations:
+                break
+            if args.stop_at_iter > 0 and iteration > args.stop_at_iter:
+                print(
+                    f"\n已達成設定上限 Iter {args.stop_at_iter}（累計 {total_games_cum:,} 局），"
+                    "正在儲存 Replay Buffer 並安全結束訓練。",
+                    flush=True,
+                )
+                if len(replay_buffer) > 0:
+                    replay_buffer.save(buffer_path)
                 break
             if stop_file.exists():
                 print(f"\n偵測到停止標記檔 {stop_file}，準備安全結束訓練。", flush=True)

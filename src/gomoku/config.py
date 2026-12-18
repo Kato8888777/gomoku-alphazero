@@ -40,6 +40,8 @@ class ModelConfig:
     num_res_blocks: int = 10
     num_channels: int = 128
     use_se_block: bool = True
+    use_tactical_stem: bool = False
+    use_global_pool: bool = False
     policy_head_channels: int = 2
     value_head_channels: int = 1
     value_hidden_dim: int = 256
@@ -63,6 +65,10 @@ class SelfPlayConfig:
     use_symmetry_augmentation: bool = True
     full_search_prob: float = 0.25
     fast_simulations: int = 48
+    opening_diversity_prob: float = 0.0
+    opening_min_moves: int = 2
+    opening_max_moves: int = 5
+    heuristic_mix_prob: float = 0.0
 
 
 @dataclass(slots=True)
@@ -88,6 +94,7 @@ class ArenaConfig:
     num_eval_games: int = 40
     win_rate_threshold: float = 0.55
     eval_simulations: int = 200
+    use_diverse_openings: bool = False
 
 
 @dataclass(slots=True)

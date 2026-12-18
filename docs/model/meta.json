@@ -1,15 +1,17 @@
 {
-  "model_file": "best_gen69.onnx",
+  "model_file": "v2_best_gen50.onnx",
+  "model_tag": "V2 Gen #50",
+  "architecture": "12B×192C + 棋型特徵層",
   "checkpoint": "best.pt",
-  "generation": 69,
-  "iteration": 525,
+  "generation": 50,
+  "iteration": 510,
   "board_size": 15,
   "win_length": 5,
   "rule_variant": "freestyle",
   "history_planes": 4,
   "input_channels": 7,
   "c_puct": 1.5,
-  "size_mb": 9.82,
-  "max_policy_diff": 8.297e-05,
-  "max_value_diff": 2.4e-07
+  "size_mb": 32.6,
+  "max_policy_diff": 3.81e-06,
+  "max_value_diff": 1.04e-06
 }

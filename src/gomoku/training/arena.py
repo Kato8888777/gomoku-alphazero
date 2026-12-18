@@ -15,6 +15,7 @@ from gomoku.mcts.node import MCTSNode
 from gomoku.mcts.search import MCTS
 from gomoku.model.inference import BatchedInferenceEngine
 from gomoku.model.network import PolicyValueNet
+from gomoku.training.openings import apply_opening, generate_diverse_opening
 
 if TYPE_CHECKING:
     from gomoku.ui.monitor import TrainingMonitor
@@ -83,16 +84,28 @@ class Arena:
         masks_buf = np.empty((total_games, action_size), dtype=np.bool_)
 
         active: list[_ArenaGame] = []
+        use_diverse = bool(self.config.arena.use_diverse_openings)
+        paired_openings: list[list[int]] = []
+        if use_diverse:
+            num_pairs = (total_games + 1) // 2
+            for _ in range(num_pairs):
+                paired_openings.append(
+                    generate_diverse_opening(board_size, self.rng, min_moves=2, max_moves=4)
+                )
+
         for idx in range(total_games):
             cand_color = Player.BLACK if idx % 2 == 0 else Player.WHITE
+            b = GomokuBoard(
+                board_size=board_size,
+                win_length=self.config.game.win_length,
+                rule_variant=self.config.game.rule_variant,
+            )
+            if use_diverse:
+                apply_opening(b, paired_openings[idx // 2])
             active.append(
                 _ArenaGame(
                     game_id=idx + 1,
-                    board=GomokuBoard(
-                        board_size=board_size,
-                        win_length=self.config.game.win_length,
-                        rule_variant=self.config.game.rule_variant,
-                    ),
+                    board=b,
                     candidate_color=cand_color,
                 )
             )

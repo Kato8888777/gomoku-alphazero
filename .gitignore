@@ -20,12 +20,15 @@ Thumbs.db
 # ML artifacts (keep directory placeholders)
 checkpoints/*
 !checkpoints/.gitkeep
+checkpoints_v2/*
 data/*
 !data/.gitkeep
+data_v2/*
 logs/*
 !logs/.gitkeep
+logs_v2/*
 *.pt
 *.pth
 *.onnx
-!docs/model/best_gen69.onnx
+!docs/model/*.onnx
 *.npz

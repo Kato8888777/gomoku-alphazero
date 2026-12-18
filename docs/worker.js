@@ -26,9 +26,11 @@ let openingBlackWinRate = 0.5;
 let winRateHistory = [0.5];
 let hintMoves = [];
 let checkpointInfo = {
-  name: "best_gen69.onnx",
-  iteration: 525,
-  generation: 69,
+  name: "v2_best_gen50.onnx",
+  model_tag: "V2 Gen #50",
+  architecture: "12B×192C + 棋型特徵層",
+  iteration: 510,
+  generation: 50,
   device: "wasm",
   precision: "fp32",
 };
@@ -194,9 +196,11 @@ async function fetchModelWithProgress(url) {
 async function initEngine() {
   // 1. 讀取模型中繼資訊
   let meta = {
-    model_file: "best_gen69.onnx",
-    generation: 69,
-    iteration: 525,
+    model_file: "v2_best_gen50.onnx",
+    model_tag: "V2 Gen #50",
+    architecture: "12B×192C + 棋型特徵層",
+    generation: 50,
+    iteration: 510,
     board_size: 15,
     win_length: 5,
     rule_variant: "freestyle",
@@ -238,7 +242,8 @@ async function initEngine() {
         currentSims = 400;
         created = true;
       }
-    } catch (_) {
+    } catch (err) {
+      console.warn("[Gomoku Worker] WebGPU 初始化失敗，自動退回 WASM CPU：", err);
       created = false;
     }
   }
@@ -262,6 +267,8 @@ async function initEngine() {
 
   checkpointInfo = {
     name: meta.model_file,
+    model_tag: meta.model_tag || `Best Gen #${meta.generation}`,
+    architecture: meta.architecture || "",
     iteration: meta.iteration,
     generation: meta.generation,
     device: backendName === "webgpu" ? "WebGPU" : "WASM CPU",

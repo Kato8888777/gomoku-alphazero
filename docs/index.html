@@ -432,7 +432,7 @@
       <div class="board-header">
         <div class="title-group">
           <h1>15×15 五子棋 AlphaZero</h1>
-          <span class="badge" id="modelBadge">Best Gen #69</span>
+          <span class="badge" id="modelBadge">V2 Gen #50</span>
           <span class="badge cpu" id="backendBadge">載入中...</span>
         </div>
         <div class="coord-readout" id="hoverCoord">滑鼠落子</div>
@@ -445,7 +445,7 @@
             <div class="progress-fill" id="progressFill"></div>
           </div>
           <div class="loading-sub" id="loadingText">
-            首次開啟需下載約 9.8 MB 神經網路權重，之後會由瀏覽器快取並直接在本機運算（支援 WebGPU / WASM）。
+            首次開啟需下載約 32.6 MB V2 超人級神經網路權重（12B×192C + 棋型特徵層），之後會由瀏覽器快取並直接在本機搭配 VCF 算殺引擎運算（支援 WebGPU / WASM）。
           </div>
         </div>
       </div>
@@ -901,14 +901,16 @@
       if (!gameState) return;
       const ckpt = gameState.checkpoint || {};
       const genTag =
-        ckpt.generation !== null && ckpt.generation !== undefined
+        ckpt.model_tag ||
+        (ckpt.generation !== null && ckpt.generation !== undefined
           ? `Best Gen #${ckpt.generation}`
-          : ckpt.name || "Model";
+          : ckpt.name || "Model");
       modelBadge.textContent = genTag;
       const isGpu = ckpt.device === "WebGPU";
       backendBadge.textContent = isGpu ? "WebGPU 加速" : "WASM CPU";
       backendBadge.className = `badge ${isGpu ? "gpu" : "cpu"}`;
-      deviceInfo.textContent = `本機瀏覽器推論 · ${ckpt.device || "-"} (${ckpt.name || "-"})`;
+      const archInfo = ckpt.architecture ? ` · ${ckpt.architecture}` : "";
+      deviceInfo.textContent = `本機瀏覽器推論 · ${ckpt.device || "-"}${archInfo} (${ckpt.name || "-"})`;
 
       moveCountText.textContent = `${gameState.move_count} 手`;
       const tacTag = gameState.ai_info && gameState.ai_info.tactical_tag ? gameState.ai_info.tactical_tag : "";
